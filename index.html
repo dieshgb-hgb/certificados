@@ -106,7 +106,7 @@
     <input id="cpf" type="text" inputmode="numeric" autocomplete="off"
            placeholder="000.000.000-00" maxlength="14" required>
 
-    <!-- Só aparece se EXIGIR_DATA_NASCIMENTO estiver ativo no Code.gs -->
+    <!-- Mantido oculto: consulta só por CPF -->
     <div id="blocoNascimento" class="oculto">
       <label for="nascimento">Data de nascimento</label>
       <input id="nascimento" type="text" inputmode="numeric"
@@ -183,16 +183,6 @@ function mostrarMensagem(texto, tipo) {
 }
 function limparMensagem() { divMsg.textContent = ''; divMsg.className = ''; }
 
-// --- Ao carregar, pergunta ao servidor se exige 2º dado
-if (typeof google !== 'undefined' && google.script && google.script.run) {
-  google.script.run
-    .withSuccessHandler(function (cfg) {
-      exigirNascimento = !!(cfg && cfg.exigirDataNascimento);
-      document.getElementById('blocoNascimento')
-        .classList.toggle('oculto', !exigirNascimento);
-    })
-    .obterConfigPublica();
-}
 
 // --- Enviar (botão ou Enter, pois é submit do formulário)
 document.getElementById('formConsulta').addEventListener('submit', function (ev) {
@@ -312,26 +302,30 @@ document.getElementById('formConsulta').addEventListener('submit', function (ev)
   });
 });
 
-// --- API do Apps Script via JSONP (pagina fora do Google)
-var API_URL = 'https://script.google.com/macros/s/AKfycbytuEg3EPDonUHBlMhsUIspPsl81Env5-zdBBQMe2xNjmINJlMLuEkxtuzBBm06SciD/exec';
-var apiSeq = 0;
+// --- API do Supabase (RPC): a pagina so chama as funcoes
+// consultar_certificados e registrar_download_certificado.
+// A tabela nao e acessivel direto pela chave publica.
+var SB_URL = 'https://jywmdtsjmphsgygvrnpl.supabase.co';
+var SB_KEY = 'sb_publishable_x7q-LVAlYVYTAzQZr6rt9w_qn5v-qqS';
 function chamarApi(acao, params, sucesso, falha) {
-  var nome = '__certCb' + (++apiSeq) + '_' + Date.now();
-  var script = document.createElement('script');
-  var timer = setTimeout(function () { limpar(); falha(); }, 30000);
-  function limpar() {
-    clearTimeout(timer);
-    delete window[nome];
-    if (script.parentNode) script.parentNode.removeChild(script);
-  }
-  window[nome] = function (resp) { limpar(); sucesso(resp); };
-  var qs = ['acao=' + encodeURIComponent(acao), 'callback=' + nome];
-  Object.keys(params).forEach(function (k) {
-    qs.push(k + '=' + encodeURIComponent(params[k]));
-  });
-  script.onerror = function () { limpar(); falha(); };
-  script.src = API_URL + '?' + qs.join('&');
-  document.body.appendChild(script);
+  var funcao = acao === 'download'
+    ? 'registrar_download_certificado'
+    : 'consultar_certificados';
+  var corpo = acao === 'download'
+    ? { p_cpf: params.cpf, p_curso: params.curso, p_link: params.link }
+    : { p_cpf: params.cpf };
+  fetch(SB_URL + '/rest/v1/rpc/' + funcao, {
+    method: 'POST',
+    headers: {
+      'apikey': SB_KEY,
+      'Authorization': 'Bearer ' + SB_KEY,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(corpo)
+  }).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(sucesso).catch(falha);
 }
 
 // --- Converte link de visualizacao do Drive em download direto
